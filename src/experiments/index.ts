@@ -12,6 +12,6 @@ export const experiments: Experiment[] = [
 	{
 		slug: 'quadcopter-pid',
 		title: 'Stabilizing a quadcopter with PID',
-		summary: 'Three cascaded PID loops keeping a drone in the air. Tune the gains, add wind, watch it wobble.',
+		summary: "Build a quadcopter's flight controller one PID loop at a time, and tune each loop yourself.",
 	},
 ];

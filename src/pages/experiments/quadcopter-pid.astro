@@ -1,443 +1,206 @@
 ---
 import Layout from '../../layouts/Layout.astro';
 import Crumbs from '../../components/Crumbs.astro';
-import { LOOPS, PRESETS, TUNED } from '../../experiments/quadcopter/sim';
-
-const TERMS = [
-	{ term: 'kp', label: 'Kp', part: 'p', name: 'proportional' },
-	{ term: 'ki', label: 'Ki', part: 'i', name: 'integral' },
-	{ term: 'kd', label: 'Kd', part: 'd', name: 'derivative' },
-] as const;
-
-const digits = (step: number) => (step >= 1 ? 0 : step >= 0.1 ? 1 : 2);
 ---
 
 <Layout
-	title="Stabilizing a quadcopter with PID | Christian Probst"
-	description="An interactive simulation of three cascaded PID loops keeping a quadcopter in the air. Tune the gains, add wind and sensor noise, and watch what each term does."
+	title="Stabilizing a quadcopter with PID | Experiments"
+	description="Build a quadcopter's flight controller one PID loop at a time, in a 3D simulation you can tune yourself."
 >
-	<main class="max-w-6xl mx-auto px-4 sm:px-5 py-8 md:py-14">
-		<Crumbs
-			trail={[
-				{ label: 'sqdk.io', href: '/' },
-				{ label: 'experiments', href: '/experiments/' },
-				{ label: 'quadcopter-pid' },
-			]}
-		/>
-		<h1 class="text-3xl md:text-5xl font-bold tracking-tight mt-8 mb-3">Stabilizing a quadcopter with PID</h1>
-		<p class="lede">
-			Tap anywhere in the sky to move the target. Three PID loops fly the drone there. Change their gains to see
-			what each term is for.
-		</p>
+	<div class="page">
+		<Crumbs trail={[{ label: 'sqdk.io', href: '/' }, { label: 'experiments', href: '/experiments/' }, { label: 'quadcopter-pid' }]} />
+		<h1>Stabilizing a quadcopter with PID</h1>
+		<p class="lede">A quadcopter can do exactly one thing: change how fast each of its four rotors spins. Holding a height, staying level and flying to a point are all built on top of that, one control loop at a time.</p>
 
-		<div id="quad" class="demo">
-			<div class="stage">
-				<div class="sim-wrap">
-					<canvas
-						id="quad-sim"
-						tabindex="0"
-						aria-label="Quadcopter simulation. Click or tap to move the target. With keyboard focus: arrow keys nudge the target, space sends a gust, R resets."
-					></canvas>
+		<div class="layout">
+			<div class="stage" id="stage">
+				<div class="view">
+					<canvas id="view" aria-label="3D view of the quadcopter over a small field"></canvas>
+					<div class="hud" id="hud"></div>
+					<div class="rotors" aria-hidden="true">
+						<svg viewBox="0 0 100 104">
+							<path d="M50 3 L56 12 L44 12 Z" fill="#ff7a3d"/>
+							<g id="rotor-svg"></g>
+						</svg>
+						speed %
+					</div>
+					<div class="chip" id="chip"></div>
+					<div class="toast" id="toast" role="status" hidden></div>
 				</div>
-				<p class="keys">Click to move the target · arrow keys nudge it · space for a gust · R to reset</p>
-
-				<div class="toolbar">
-					<button type="button" class="btn primary" data-action="gust">Gust</button>
-					<button type="button" class="btn" data-action="reset">Reset</button>
-					<button type="button" class="btn" data-action="pause" aria-pressed="false">Pause</button>
-				</div>
-
-				<div class="presets" role="group" aria-label="Presets">
-					{
-						PRESETS.map((p) => (
-							<button type="button" class="pill" data-preset={p.id} aria-pressed={p.id === 'tuned' ? 'true' : 'false'}>
-								{p.label}
-							</button>
-						))
-					}
-				</div>
-
-				<div class="plot-wrap">
-					<canvas id="quad-plot" aria-label="Rolling plots of position, altitude and tilt against their setpoints"></canvas>
-					<p class="legend">
-						<span class="swatch measured"></span>measured
-						<span class="swatch setpoint"></span>setpoint
-						<span class="window">last 8 s</span>
-					</p>
-				</div>
+				<canvas id="plot" aria-label="Plot of the last 12 seconds"></canvas>
 			</div>
 
-			<aside class="panels" aria-label="Controller gains">
-				{
-					LOOPS.map((loop) => (
-						<section class="panel">
-							<header>
-								<h2>{loop.name}</h2>
-								<span class="flow">{loop.flow}</span>
-							</header>
-							{TERMS.map((t) => (
-								<div class="row">
-									<label for={`quad-${loop.id}-${t.term}`}>{t.label}</label>
-									<input
-										id={`quad-${loop.id}-${t.term}`}
-										type="range"
-										min="0"
-										max={loop.ranges[t.term].max}
-										step={loop.ranges[t.term].step}
-										value={TUNED[loop.id][t.term]}
-										data-loop={loop.id}
-										data-term={t.term}
-										aria-label={`${loop.name} ${t.name} gain`}
-									/>
-									<output for={`quad-${loop.id}-${t.term}`} data-out={`${loop.id}.${t.term}`}>
-										{TUNED[loop.id][t.term].toFixed(digits(loop.ranges[t.term].step))}
-									</output>
-									<span class="bar" aria-hidden="true">
-										<span class="fill" data-bar={`${loop.id}.${t.part}`} />
-									</span>
-								</div>
-							))}
-						</section>
-					))
-				}
-
-				<section class="panel">
-					<header>
-						<h2>Disturbances</h2>
-					</header>
-					<div class="row wide">
-						<label for="quad-wind">Wind</label>
-						<input id="quad-wind" type="range" min="0" max="1" step="0.05" value={TUNED.wind} data-dist="wind" />
-						<output for="quad-wind" data-out="wind">0%</output>
-					</div>
-					<div class="row wide">
-						<label for="quad-noise">Sensor noise</label>
-						<input id="quad-noise" type="range" min="0" max="1" step="0.05" value={TUNED.noise} data-dist="noise" />
-						<output for="quad-noise" data-out="noise">0%</output>
-					</div>
+			<div class="story">
+				<section>
+					<h2>The machine</h2>
+					<p>Each rotor pushes up harder the faster it spins. Two spin clockwise and two counter-clockwise, so their twisting forces cancel out and the body does not spin with them.</p>
+					<p>The small panel in the corner of the view shows the speed of each rotor, seen from above with the orange nose pointing up.</p>
 				</section>
 
-				<p class="note">The small bars show how hard each term is pushing right now.</p>
-			</aside>
-		</div>
+				<section id="height">
+					<h2><span class="n">01</span>Height</h2>
+					<p>The first loop holds a height. It measures how far the drone is from the set point and turns that error into a single rotor speed, sent to <strong>all four rotors equally</strong>.</p>
+					<ul class="terms">
+						<li><b>P</b>reacts to the error itself: the further below the set point, the faster the rotors spin.</li>
+						<li><b>I</b>adds up error over time. It is what finds the speed needed just to carry the drone's weight. Without it the drone hangs below the set point.</li>
+						<li><b>D</b>reacts to how fast the height is changing, and brakes the approach so it does not shoot past.</li>
+					</ul>
 
-		<section class="how">
-			<h2>How it works</h2>
-			<p>
-				A PID controller looks at the error between where something is and where it should be, and pushes back with
-				three terms. <strong>P</strong> pushes in proportion to the error. On its own it overshoots and oscillates,
-				because nothing slows the drone down as it arrives. <strong>D</strong> reacts to how fast things are changing
-				and acts as a brake, which is what stops the wobble. It also amplifies sensor noise, since noise changes fast.
-				<strong>I</strong> adds up error over time, so a steady push like wind, which P alone can only hold at an offset,
-				eventually gets cancelled.
-			</p>
-			<p>
-				The drone cannot move sideways directly; it has to tilt. So the loops are cascaded: the position loop asks for
-				a tilt, and a much faster attitude loop turns that tilt into a thrust difference between the two motors. A
-				separate altitude loop sets the total thrust.
-			</p>
-			<p>This is a simplified 2D model: one tilt axis, two motors, and no battery sag or propeller aerodynamics.</p>
-		</section>
-	</main>
+					<div class="panel"></div>
+
+					<p>Set all three gains to zero and bring them up one at a time, or start from the example and try to beat it.</p>
+					<p>Next: controlling horizontal movement.</p>
+				</section>
+
+				<section id="tilt">
+					<h2><span class="n">02</span>Tilt</h2>
+					<p>A quadcopter moves sideways by leaning: tilt the rotors and part of their thrust pushes it along. So before it can hold a position, it has to hold an angle.</p>
+					<p>Two more loops do that, one for front-to-back tilt and one for left-to-right. Each measures its angle and <strong>biases the rotor speeds by a percentage</strong>. To tip forward by a 5% bias, the rear pair runs 5% faster and the front pair 5% slower. Left and right work the same way.</p>
+
+					<div class="panel"></div>
+
+					<p>The set points are angles now. Tip it forward and it flies off in that direction, which makes this the first stage where you can steer.</p>
+					<p>Next: controlling rotation.</p>
+				</section>
+
+				<section id="yaw">
+					<h2><span class="n">03</span>Rotation</h2>
+					<p>Rotation works like tilt, but across the diagonals. The rotors on one diagonal spin clockwise and those on the other spin counter-clockwise, and each one twists the body the opposite way to its own spin.</p>
+					<p>Run one <strong>diagonal pair a few percent faster</strong> and the other slower, and those twisting forces stop cancelling. The drone turns, while the total lift stays almost the same.</p>
+					<p>This loop measures the heading, which is the way the orange nose points, and biases the diagonal pairs to hold it. The pointer on the ring shows the heading being asked for.</p>
+
+					<div class="panel"></div>
+
+					<p>Turning is much gentler than tilting, because the rotors can only twist the body with their drag, not their lift. This loop also needs almost no I.</p>
+					<p>Next: flying to a point.</p>
+				</section>
+
+				<section id="position">
+					<h2><span class="n">04</span>Flying to a point</h2>
+					<p>Everything so far holds an attitude: a height, two tilt angles and a heading. The last step is to let the drone choose those for itself.</p>
+					<p>Two position loops, one for each direction over the ground, measure how far the drone is from a target and turn that error into <strong>a tilt to ask for</strong>, up to 25°. The tilt loops from stage 2 then do the leaning. Loops stacked like this, one feeding the next, are called a cascade.</p>
+					<p>Tap the field to move the target, or use the sliders.</p>
+
+					<div class="panel"></div>
+
+					<p>That is the whole flight controller: six PID loops, each doing one small job, driving four rotors.</p>
+				</section>
+			</div>
+		</div>
+	</div>
 </Layout>
 
 <script>
-	import '../../experiments/quadcopter/app';
+	import '../../experiments/quadcopter/app.js';
 </script>
 
-<style>
-	.lede {
-		max-width: 42rem;
-		color: rgb(255 255 255 / 0.65);
-		font-size: 1.0625rem;
-		line-height: 1.55;
+<style is:global>
+	/* Layout: the 3D view stays pinned (left on desktop, top on phones) while the story and controls scroll past it. */
+	:root {
+		color-scheme: dark;
+		--bg: #000000;
+		--panel: #0c0d0e;
+		--line: rgb(255 255 255 / 0.13);
+		--fg: #ffffff;
+		--fg-dim: rgb(255 255 255 / 0.66);
+		--fg-faint: rgb(255 255 255 / 0.42);
+		--warm: #ff7a3d;
+		--font-text: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+		--font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 	}
+	body { font-size: 16px; line-height: 1.6; -webkit-font-smoothing: antialiased; }
+	[hidden] { display: none !important; }
+	.page h1, .page h2 { font-weight: 700; }
+	:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-	.demo {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr);
-		gap: 1.25rem;
-		margin-top: 1.5rem;
-		--mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-		--line: rgb(255 255 255 / 0.12);
-	}
-	.stage {
-		min-width: 0;
-	}
+	.page { max-width: 76rem; margin: 0 auto; padding: 1.25rem max(16px, env(safe-area-inset-right, 0px)) 5rem max(16px, env(safe-area-inset-left, 0px)); }
+	h1 { font-size: clamp(1.9rem, 5.2vw, 3rem); line-height: 1.08; letter-spacing: -0.03em; margin-top: 1.25rem; text-wrap: balance; }
+	.lede { margin-top: 0.9rem; max-width: 40rem; color: var(--fg-dim); font-size: 1.0625rem; }
 
-	.sim-wrap {
-		aspect-ratio: 4 / 3;
-		border: 1px solid var(--line);
-		border-radius: 6px;
-		overflow: hidden;
-		background: #000;
-	}
-	#quad-sim {
-		display: block;
-		width: 100%;
-		height: 100%;
-		touch-action: manipulation;
-		cursor: crosshair;
-		-webkit-tap-highlight-color: transparent;
-		user-select: none;
-		-webkit-user-select: none;
-	}
-	#quad-sim:focus {
-		outline: none;
-	}
-	.sim-wrap:has(#quad-sim:focus-visible) {
-		border-color: var(--accent);
-	}
+	.layout { margin-top: 1.5rem; }
+	.stage { position: sticky; top: 0; z-index: 3; background: var(--bg); padding: 0.5rem 0 0.6rem; margin: 0 -4px; }
+	.view { position: relative; height: clamp(250px, 41svh, 400px); border-radius: 14px; overflow: hidden; background: #dcebf0; }
+	.view canvas { display: block; width: 100%; height: 100%; }
+	#plot { display: block; width: 100%; height: 58px; margin-top: 0.5rem; border-radius: 8px; background: var(--panel); }
 
-	.keys {
-		display: none;
-		margin-top: 0.5rem;
-		font-family: var(--mono);
-		font-size: 0.75rem;
-		color: rgb(255 255 255 / 0.4);
-	}
+	.hud, .rotors { position: absolute; top: 10px; background: rgb(255 255 255 / 0.82); color: #1d2630; border-radius: 10px; font-family: var(--font-mono); }
+	.hud { left: 10px; padding: 0.4rem 0.6rem; font-size: 0.75rem; line-height: 1.5; }
+	.hud div { display: grid; grid-template-columns: 3.6rem 4.7rem auto; align-items: baseline; gap: 0.35rem; }
+	.hud b { font-size: 0.95rem; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+	.hud span, .hud em { color: #5b6672; font-style: normal; font-variant-numeric: tabular-nums; }
+	.chip { position: absolute; left: 10px; bottom: 10px; background: rgb(255 255 255 / 0.82); color: #1d2630; border-radius: 999px; padding: 0.2rem 0.65rem; font-family: var(--font-mono); font-size: 0.6875rem; }
+	.view canvas { transition: opacity 0.12s; }
+	.view.blink canvas { opacity: 0.3; }
+	.view.aim canvas { cursor: crosshair; }
+	.rotors { right: 10px; width: 86px; padding: 4px 4px 2px; text-align: center; font-size: 0.625rem; color: #5b6672; }
+	.rotors svg { display: block; width: 100%; height: auto; }
+	.rotors text { font-family: var(--font-mono); font-size: 9px; fill: #1d2630; text-anchor: middle; dominant-baseline: central; font-variant-numeric: tabular-nums; }
+	.toast { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); background: #1d2630; color: #fff; padding: 0.5rem 0.8rem; border-radius: 999px; font-size: 0.8125rem; text-align: center; }
 
-	.toolbar,
-	.presets {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.5rem;
-		margin-top: 0.75rem;
-	}
-	.btn,
-	.pill {
-		min-height: 40px;
-		padding: 0 0.875rem;
-		border: 1px solid rgb(255 255 255 / 0.22);
-		border-radius: 6px;
-		background: transparent;
-		color: rgb(255 255 255 / 0.85);
-		font-size: 0.875rem;
-		line-height: 1;
-		cursor: pointer;
-		touch-action: manipulation;
-		transition:
-			background-color 0.1s,
-			border-color 0.1s,
-			color 0.1s;
-	}
-	.btn {
-		flex: 1 1 0;
-		font-weight: 700;
-	}
-	.btn.primary {
-		border-color: var(--accent);
-		color: var(--accent);
-	}
-	.btn:active,
-	.pill:active {
-		background: rgb(255 255 255 / 0.12);
-	}
-	.btn[aria-pressed='true'] {
-		background: #fff;
-		border-color: #fff;
-		color: #000;
-	}
-	.pill {
-		border-radius: 999px;
-		font-family: var(--mono);
-		font-size: 0.75rem;
-	}
-	.pill[aria-pressed='true'] {
-		background: var(--accent);
-		border-color: var(--accent);
-		color: #000;
-	}
-	.btn:focus-visible,
-	.pill:focus-visible {
-		outline: 2px solid var(--accent);
-		outline-offset: 2px;
-	}
+	.story { margin-top: 1rem; display: flex; flex-direction: column; gap: 2.5rem; }
+	.story section { display: flex; flex-direction: column; gap: 0.9rem; }
+	.story p, .story li { color: var(--fg-dim); max-width: 38rem; }
+	.story strong { color: var(--fg); font-weight: 600; }
+	h2 { font-size: 1.5rem; letter-spacing: -0.02em; line-height: 1.2; display: flex; align-items: baseline; gap: 0.7rem; }
+	h2 .n { font-family: var(--font-mono); font-size: 0.8125rem; font-weight: 400; letter-spacing: 0; }
+	.terms { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+	.terms b { color: var(--accent); font-weight: 700; margin-right: 0.35rem; }
 
-	.plot-wrap {
-		margin-top: 1rem;
-	}
-	#quad-plot {
-		display: block;
-		width: 100%;
-		height: 204px;
-	}
-	.legend {
-		display: flex;
-		align-items: center;
-		gap: 0.4rem;
-		margin-top: 0.4rem;
-		font-family: var(--mono);
-		font-size: 0.6875rem;
-		color: rgb(255 255 255 / 0.45);
-	}
-	.swatch {
-		display: inline-block;
-		width: 14px;
-		height: 0;
-		border-top: 2px solid var(--accent);
-	}
-	.swatch.setpoint {
-		margin-left: 0.6rem;
-		border-top: 1px dashed rgb(255 255 255 / 0.6);
-	}
-	.window {
-		margin-left: auto;
-	}
+	.panel { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); padding: 1rem; display: flex; flex-direction: column; gap: 1.1rem; }
+	.label { font-family: var(--font-mono); font-size: 0.6875rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--fg-faint); display: flex; align-items: center; gap: 0.5rem; min-height: 1.5rem; }
+	.label .mini { margin-left: auto; }
+	.group { display: flex; flex-direction: column; gap: 0.55rem; }
+	.seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.4rem; }
+	.seg.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	button { font: inherit; color: var(--fg); background: transparent; border: 1px solid var(--line); border-radius: 9px; min-height: 42px; padding: 0.35rem 0.6rem; font-size: 0.875rem; cursor: pointer; transition: border-color 0.12s, color 0.12s, background 0.12s; -webkit-tap-highlight-color: transparent; }
+	button:hover:not(:disabled) { border-color: var(--accent); }
+	button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #000; font-weight: 600; }
+	button:disabled { opacity: 0.4; cursor: default; }
+	.seg small { display: block; font-family: var(--font-mono); font-size: 0.625rem; opacity: 0.7; }
+	.blurb { font-size: 0.875rem; color: var(--fg-dim); min-height: 2.8em; }
+	.row { display: grid; grid-template-columns: 5.2rem minmax(0, 1fr) 4.4rem; align-items: center; gap: 0.6rem; }
+	.row.term { grid-template-columns: 1.6rem minmax(0, 1fr) 2.4rem 3.2rem; }
+	.row label { font-size: 0.875rem; color: var(--fg-dim); display: flex; align-items: center; }
+	.row.term label { font-family: var(--font-mono); color: var(--fg); }
+	.row output { font-family: var(--font-mono); font-size: 0.8125rem; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+	input[type="range"] { width: 100%; height: 40px; margin: 0; accent-color: var(--accent); background: transparent; cursor: pointer; }
+	.bars { display: flex; flex-direction: column; gap: 2px; }
+	.bar { position: relative; height: 7px; border-radius: 2px; background: rgb(255 255 255 / 0.08); overflow: hidden; }
+	.bar::after { content: ''; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: rgb(255 255 255 / 0.35); }
+	.bar i { position: absolute; left: 50%; top: 0; bottom: 0; width: 50%; background: var(--accent); transform-origin: left center; transform: scaleX(0); }
+	.units { font-family: var(--font-mono); font-size: 0.6875rem; color: var(--fg-faint); text-transform: none; letter-spacing: 0; }
+	.sum { font-family: var(--font-mono); font-size: 0.8125rem; color: var(--fg-dim); font-variant-numeric: tabular-nums; }
+	.sum b { color: var(--fg); font-weight: 600; }
+	.result { font-size: 0.875rem; color: var(--fg); min-height: 1.6em; }
+	.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 0.45rem; }
+	button.mini { min-height: 30px; padding: 0.1rem 0.7rem; font-size: 0.75rem; border-radius: 999px; text-transform: none; letter-spacing: 0; font-family: var(--font-text); }
+	.row.prior { grid-template-columns: minmax(0, 1fr) 11rem; font-size: 0.875rem; color: var(--fg-dim); }
+	.results { border-top: 1px solid var(--line); padding-top: 0.35rem; }
+	.results summary { cursor: pointer; min-height: 40px; display: flex; align-items: center; gap: 0.4rem; font-size: 0.875rem; color: var(--fg-dim); list-style: none; }
+	.results summary::-webkit-details-marker { display: none; }
+	.results summary::before { content: '+'; font-family: var(--font-mono); color: var(--accent); width: 0.8rem; }
+	.results[open] summary::before { content: '−'; }
+	.results ol { list-style: none; margin: 0 0 0.6rem; padding: 0; display: flex; flex-direction: column; gap: 0.35rem; max-height: 19rem; overflow-y: auto; }
+	.results li button { width: 100%; text-align: left; display: flex; flex-direction: column; gap: 0.1rem; padding: 0.5rem 0.65rem; min-height: 0; }
+	.r-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.6rem; }
+	.r-top b { font-weight: 600; }
+	.r-g { font-family: var(--font-mono); font-size: 0.75rem; color: var(--fg-dim); font-variant-numeric: tabular-nums; }
+	.r-text { font-size: 0.8125rem; color: var(--fg-dim); }
+	.tag { margin-left: auto; font-family: var(--font-mono); font-size: 0.625rem; text-transform: uppercase; letter-spacing: 0.06em; color: #000; background: var(--accent); border-radius: 999px; padding: 0.05rem 0.45rem; }
+	.results .empty { font-size: 0.8125rem; color: var(--fg-faint); padding: 0.2rem 0 0.4rem; }
+	.story section h2 .n { transition: color 0.15s; color: var(--fg-faint); }
+	.story section.live h2 .n { color: var(--accent); }
+	.tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.4rem; }
+	.next { list-style: none; padding: 0; display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+	.next li { display: flex; gap: 0.9rem; padding: 0.7rem 0; border-bottom: 1px solid var(--line); color: var(--fg-faint); }
+	.next .n { font-family: var(--font-mono); font-size: 0.8125rem; }
 
-	.panels {
-		display: grid;
-		gap: 0.75rem;
-		min-width: 0;
-		align-content: start;
-	}
-	.panel {
-		border: 1px solid var(--line);
-		border-radius: 6px;
-		padding: 0.625rem 0.75rem 0.375rem;
-	}
-	.panel header {
-		display: flex;
-		align-items: baseline;
-		justify-content: space-between;
-		gap: 0.5rem;
-		margin-bottom: 0.125rem;
-	}
-	.panel h2 {
-		font-size: 0.9375rem;
-		font-weight: 700;
-	}
-	.flow {
-		font-family: var(--mono);
-		font-size: 0.6875rem;
-		color: rgb(255 255 255 / 0.45);
-		white-space: nowrap;
-	}
-	.row {
-		display: grid;
-		grid-template-columns: 1.6rem minmax(0, 1fr) 2.6rem 3.25rem;
-		align-items: center;
-		gap: 0.5rem;
-	}
-	.row.wide {
-		grid-template-columns: 6rem minmax(0, 1fr) 2.6rem;
-	}
-	.row label {
-		font-family: var(--mono);
-		font-size: 0.75rem;
-		color: rgb(255 255 255 / 0.6);
-	}
-	.row.wide label {
-		font-family: inherit;
-		font-size: 0.8125rem;
-	}
-	.row input[type='range'] {
-		width: 100%;
-		height: 40px;
-		margin: 0;
-		accent-color: var(--accent);
-		cursor: pointer;
-		touch-action: pan-y;
-	}
-	.row output {
-		font-family: var(--mono);
-		font-size: 0.75rem;
-		text-align: right;
-		font-variant-numeric: tabular-nums;
-		color: rgb(255 255 255 / 0.85);
-	}
-	.bar {
-		position: relative;
-		height: 8px;
-		border-radius: 2px;
-		background: rgb(255 255 255 / 0.07);
-		overflow: hidden;
-	}
-	.bar::after {
-		content: '';
-		position: absolute;
-		left: 50%;
-		top: 0;
-		bottom: 0;
-		width: 1px;
-		background: rgb(255 255 255 / 0.4);
-	}
-	.fill {
-		position: absolute;
-		left: 50%;
-		top: 0;
-		bottom: 0;
-		width: 50%;
-		background: var(--accent);
-		transform: scaleX(0);
-		transform-origin: left center;
-		will-change: transform;
-	}
-	.note {
-		font-family: var(--mono);
-		font-size: 0.6875rem;
-		line-height: 1.5;
-		color: rgb(255 255 255 / 0.4);
-	}
-
-	.how {
-		max-width: 42rem;
-		margin-top: 3rem;
-		color: rgb(255 255 255 / 0.72);
-		line-height: 1.65;
-	}
-	.how h2 {
-		margin-bottom: 0.75rem;
-		font-size: 1.375rem;
-		font-weight: 700;
-		color: #fff;
-	}
-	.how p + p {
-		margin-top: 0.875rem;
-	}
-	.how strong {
-		color: var(--accent);
-	}
-
-	@media (min-width: 640px) {
-		.sim-wrap {
-			aspect-ratio: 16 / 10;
-		}
-		.btn {
-			flex: 0 0 auto;
-			min-width: 5.5rem;
-		}
-		#quad-plot {
-			height: 234px;
-		}
-	}
-	@media (min-width: 1024px) {
-		.demo {
-			grid-template-columns: minmax(0, 1fr) 340px;
-			gap: 1.5rem;
-			align-items: start;
-		}
-		.sim-wrap {
-			max-height: 60vh;
-		}
-	}
-	@media (hover: hover) and (pointer: fine) and (min-width: 640px) {
-		.keys {
-			display: block;
-		}
-	}
-	@media (hover: hover) and (pointer: fine) {
-		.btn:hover,
-		.pill:hover {
-			border-color: #fff;
-		}
-		.btn.primary:hover {
-			background: var(--accent);
-			border-color: var(--accent);
-			color: #000;
-		}
-		.pill[aria-pressed='true']:hover {
-			border-color: var(--accent);
-		}
+	@media (min-width: 920px) {
+		.layout { display: grid; grid-template-columns: minmax(0, 1fr) 25.5rem; gap: 2.25rem; align-items: start; }
+		.stage { top: 12px; margin: 0; padding: 0; }
+		.view { height: min(calc(100vh - 150px), 640px); }
+		#plot { height: 96px; }
+		.story { margin-top: 0; }
+		.rotors { width: 112px; }
 	}
 </style>
