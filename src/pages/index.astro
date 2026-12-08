@@ -31,7 +31,29 @@ const links = [
 	</Fragment>
 
 	<canvas id="beads" class="beads" aria-hidden="true"></canvas>
-	<div class="scrim" aria-hidden="true"></div>
+
+	<div class="proto" id="proto" role="group" aria-label="Tuning controls" hidden>
+		<div class="seg" id="scene-seg" aria-label="Finish"></div>
+		<div class="seg" id="hdr-seg" aria-label="Brightness range" hidden>
+			<button type="button" data-hdr="1">Standard</button>
+			<button type="button" data-hdr="1.6">HDR</button>
+		</div>
+		<div class="seg" id="theme-seg" aria-label="Theme">
+			<button type="button" data-theme-choice="auto">Auto</button>
+			<button type="button" data-theme-choice="light">Light</button>
+			<button type="button" data-theme-choice="dark">Dark</button>
+		</div>
+		<button type="button" class="solo" id="replay">Replay</button>
+		<button type="button" class="solo" id="prof-toggle" aria-pressed="false">Profile</button>
+	</div>
+	<div class="prof" id="prof" hidden>
+		<div class="prof-live" id="prof-live">Recording…</div>
+		<div class="prof-row">
+			<button type="button" id="prof-copy">Copy log</button>
+			<button type="button" id="prof-reset">Start over</button>
+		</div>
+		<textarea id="prof-text" readonly hidden aria-label="Profile log"></textarea>
+	</div>
 
 	<main class="home">
 		<h1 class="rise" style="--i:0">Christian Probst</h1>
@@ -51,145 +73,64 @@ const links = [
 </Layout>
 
 <script>
-	import { createBeads } from '../home/beads';
-
-	const html = document.documentElement;
-	const canvas = document.getElementById('beads') as HTMLCanvasElement;
-	const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-	const coarse = matchMedia('(pointer: coarse)').matches;
-
-	const SPLASH_MS = 1500; // full-brightness part; the hand-over to the title adds ~0.7 s
-	const MIN_PIXELS = 120_000;
-	let budget = coarse ? 800_000 : 2_000_000;
-	const beads = createBeads(canvas, budget);
-
-	let splash = html.classList.contains('splash');
-	const endSplash = () => {
-		if (!splash) return;
-		splash = false;
-		html.classList.remove('splash');
-		removeEventListener('pointerdown', endSplash);
-		removeEventListener('keydown', endSplash);
-	};
-
-	const ease = (x: number) => 1 - Math.pow(1 - Math.min(Math.max(x, 0), 1), 3);
-	// Scene time as a function of real time: sweeps fast during the splash, then settles into a slow drift.
-	const SWEEP_MS = 2600;
-	const sceneTime = (ms: number) => {
-		const u = Math.min(ms / SWEEP_MS, 1);
-		return ms / 1000 + ((12 * SWEEP_MS) / 1000) * ((1 - Math.pow(1 - u, 4)) / 4);
-	};
-	const grow = (ms: number) => ease(ms / 700);
-
-	// Dev only: ?at=<ms> renders the frame at that moment of the timeline, for screenshots.
-	const at = import.meta.env.DEV ? new URLSearchParams(location.search).get('at') : null;
-
-	if (!beads) {
-		// No WebGL: plain black title page.
-		canvas.remove();
-		endSplash();
-	} else if (at !== null) {
-		const ms = Number(at);
-		beads.render(100 + sceneTime(ms), grow(ms));
-		html.classList.add('live');
-		if (ms > SPLASH_MS) endSplash();
-		(window as any).__done = true;
-	} else {
-		// Start somewhere different on every visit.
-		const seed = Math.random() * 900;
-		if (still) {
-			beads.render(seed, 1);
-			html.classList.add('live');
-			endSplash();
-		} else {
-			addEventListener('pointerdown', endSplash);
-			addEventListener('keydown', endSplash);
-			addEventListener('resize', () => beads.resize());
-
-			// The timeline starts at the first drawn frame, not at page load.
-			let start = 0;
-			let lastDraw = 0;
-			let slow = 0;
-			let frames = 0;
-
-			const frame = (now: number) => {
-				requestAnimationFrame(frame);
-				if (!start) start = now;
-				const elapsed = now - start;
-				if (splash && elapsed > SPLASH_MS) endSplash();
-
-				// Once it is only a backdrop, 30 fps is plenty and much kinder to batteries.
-				const gap = now - lastDraw;
-				if (!splash && gap < 30) return;
-				if (!lastDraw) html.classList.add('live');
-				lastDraw = now;
-
-				// If the GPU can't keep up, render fewer pixels rather than drop frames.
-				// (The first frames include shader compilation, so they don't count.)
-				// Resizing clears the canvas, so this has to happen before drawing.
-				const target = splash ? 17 : 34;
-				if (++frames > 3) slow = gap > target * 1.6 ? slow + 1 : Math.max(slow - 1, 0);
-				if (slow >= 4 && budget > MIN_PIXELS) {
-					const cut = Math.min(Math.max((target / gap) * 1.2, 0.3), 0.7);
-					budget = Math.max(budget * cut, MIN_PIXELS);
-					beads.setBudget(budget);
-					slow = 0;
-				}
-
-				beads.render(seed + sceneTime(elapsed), grow(elapsed));
-			};
-			requestAnimationFrame(frame);
-		}
-	}
+	import '../home/splash.js';
 </script>
 
-<style>
+<style is:global>
+	/* Layout: full-bleed stone backdrop, title block anchored bottom-left. Follows the device's light or dark setting. */
+	:root {
+		color-scheme: light;
+		--bg: #EC7A1C;
+		--fg: #1F1509;
+		--fg-dim: rgb(31 21 9 / 0.78);
+		--fg-faint: rgb(31 21 9 / 0.55);
+		--rule: rgb(31 21 9 / 0.28);
+		--glass: rgb(245 232 208 / 0.78);
+		--bar-fg: #1F1509;
+		--font-text: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+		--font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+	}
+	/* Dark: only the wall colour changes. The text sits on the white beads, so it stays near-black. */
+	@media (prefers-color-scheme: dark) {
+		:root:not([data-theme="light"]) { color-scheme: dark; --bg: #17338F; --glass: rgb(16 34 100 / 0.72); --bar-fg: #F6F2EA; }
+	}
+	:root[data-theme="dark"] { color-scheme: dark; --bg: #17338F; --glass: rgb(16 34 100 / 0.72); --bar-fg: #F6F2EA; }
+	/* The shared layout paints the page black; the home page uses its own wall colour. */
+	html:root { background-color: var(--bg); }
+	*, *::before, *::after { box-sizing: border-box; }
+	html, body { height: 100%; }
+	body {
+		background: var(--bg);
+		color: var(--fg);
+		font-family: var(--font-text);
+		-webkit-font-smoothing: antialiased;
+		transition: background-color 0.3s, color 0.3s;
+	}
+	h1, p { margin: 0; }
+	a { color: inherit; text-decoration: none; }
+
 	.beads {
 		position: fixed;
 		inset: 0;
 		width: 100%;
 		height: 100%;
 		opacity: 0;
-		transition: opacity 0.8s ease;
+		transition: opacity 0.9s ease;
 	}
-	:global(html.live) .beads {
-		opacity: 0.5;
-	}
-	:global(html.splash) .beads {
-		opacity: 1;
-		transition-duration: 0.2s;
-		cursor: pointer;
-	}
-
-	/* Darkens the area the text sits in so it stays readable over the beads. */
-	.scrim {
-		position: fixed;
-		inset: 0;
-		pointer-events: none;
-		background: linear-gradient(to top, rgb(0 0 0 / 0.88) 0%, rgb(0 0 0 / 0.62) 30%, rgb(0 0 0 / 0) 64%);
-		transition: opacity 0.8s ease;
-	}
-	@media (min-width: 768px) {
-		.scrim {
-			background: radial-gradient(110% 120% at 0% 100%, rgb(0 0 0 / 0.92) 0%, rgb(0 0 0 / 0.7) 40%, rgb(0 0 0 / 0) 78%);
-		}
-	}
-	:global(html.splash) .scrim {
-		opacity: 0;
-		transition-duration: 0.2s;
-	}
+	html.live .beads { opacity: 1; }
+	html.splash .beads { transition-duration: 0.35s; cursor: pointer; }
 
 	.home {
+		color: var(--fg);
 		position: relative;
-		min-height: 100vh;
-		min-height: 100svh;
+		min-height: 100%;
 		display: flex;
 		flex-direction: column;
 		justify-content: flex-end;
-		padding: clamp(1.5rem, 6vw, 5rem);
-		padding-bottom: max(clamp(2rem, 7vw, 5rem), env(safe-area-inset-bottom));
+		padding-block: clamp(1.5rem, 6vw, 5rem) clamp(2rem, 7vw, 5rem);
+		padding-left: max(clamp(1.5rem, 6vw, 5rem), env(safe-area-inset-left, 0px));
+		padding-right: max(clamp(1.5rem, 6vw, 5rem), env(safe-area-inset-right, 0px));
 	}
-
 	h1 {
 		font-size: clamp(2.75rem, 10.5vw, 7rem);
 		font-weight: 700;
@@ -199,90 +140,108 @@ const links = [
 	}
 	.tag {
 		margin-top: clamp(0.75rem, 2vw, 1.25rem);
-		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+		font-family: var(--font-mono);
 		font-size: clamp(0.8125rem, 1.6vw, 0.9375rem);
-		color: rgb(255 255 255 / 0.6);
+		color: var(--fg-dim);
 	}
-
 	.menu {
 		margin-top: clamp(2rem, 6vw, 3.5rem);
 		display: flex;
 		flex-direction: column;
 		max-width: 34rem;
-		border-top: 1px solid rgb(255 255 255 / 0.18);
+		border-top: 1px solid var(--rule);
 	}
 	.menu a {
 		display: flex;
 		align-items: baseline;
 		gap: 1rem;
 		padding: clamp(0.9rem, 2.4vw, 1.15rem) 0;
-		border-bottom: 1px solid rgb(255 255 255 / 0.18);
+		border-bottom: 1px solid var(--rule);
 		font-size: clamp(1.5rem, 4.6vw, 2.25rem);
 		font-weight: 700;
 		letter-spacing: -0.02em;
 		-webkit-tap-highlight-color: transparent;
 	}
-	.num {
-		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-		font-size: 0.8125rem;
-		font-weight: 400;
-		letter-spacing: 0;
-		color: var(--accent);
-	}
-	.label {
-		flex: 1;
-		transition: color 0.12s;
-	}
-	.arrow {
-		color: rgb(255 255 255 / 0.4);
-		transition:
-			transform 0.12s,
-			color 0.12s;
-	}
-	.menu a:hover .label,
-	.menu a:hover .arrow,
-	.menu a:focus-visible .label,
-	.menu a:focus-visible .arrow {
-		color: var(--accent);
-	}
-	.menu a:hover .arrow,
-	.menu a:focus-visible .arrow {
-		transform: translateX(6px);
-	}
-	.menu a:active .label {
-		color: var(--accent);
-	}
+	.num { font-family: var(--font-mono); font-size: 0.8125rem; font-weight: 400; letter-spacing: 0; color: var(--fg); }
+	.label { flex: 1; transition: color 0.12s; }
+	.arrow { color: var(--fg-faint); transition: transform 0.12s, color 0.12s; }
+	.menu a:hover .label, .menu a:hover .arrow,
+	.menu a:focus-visible .label, .menu a:focus-visible .arrow { color: var(--fg); }
+	.menu a:hover .arrow, .menu a:focus-visible .arrow { transform: translateX(6px); }
+	:focus-visible { outline: 2px solid var(--fg); outline-offset: 4px; }
 
-	/* Splash hand-over: the title and links rise in one after another. */
 	.rise {
-		transition:
-			opacity 0.55s ease,
-			transform 0.55s cubic-bezier(0.2, 0.8, 0.2, 1),
-			color 0.12s;
+		transition: opacity 0.55s ease, transform 0.55s cubic-bezier(0.2, 0.8, 0.2, 1), color 0.12s;
 		transition-delay: calc(var(--i) * 70ms), calc(var(--i) * 70ms), 0s;
 	}
-	:global(html.splash) .rise {
-		opacity: 0;
-		transform: translateY(14px);
-		transition: none;
-	}
-	:global(html.splash) .home {
+	html.splash .rise { opacity: 0; transform: translateY(14px); transition: none; }
+	/* The rule above the links belongs to the menu itself, so it has to be hidden and brought in too. */
+	.menu { transition: border-color 0.55s ease 0.14s; }
+	html.splash .menu { border-top-color: transparent; transition: none; }
+	html.splash .home { pointer-events: none; }
+
+	/* Tuning bar: hidden until x is pressed. */
+	.proto {
+		position: fixed;
+		z-index: 5;
+		top: calc(0.75rem + env(safe-area-inset-top, 0px));
+		right: max(0.75rem, env(safe-area-inset-right, 0px));
+		left: max(0.75rem, env(safe-area-inset-left, 0px));
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: flex-end;
+		gap: 0.4rem;
 		pointer-events: none;
-		/* If the script never runs, show the page anyway. */
-		animation: failsafe 0.01s 4s forwards;
+		font-family: var(--font-mono);
+		font-size: 0.75rem;
 	}
-	@keyframes failsafe {
-		to {
-			pointer-events: auto;
-		}
+	.proto > * { pointer-events: auto; }
+	.proto[hidden], .proto [hidden], .prof[hidden], .prof [hidden] { display: none; }
+	.seg {
+		display: flex;
+		background: var(--glass);
+		border: 1px solid var(--rule);
+		border-radius: 999px;
+		padding: 2px;
+		-webkit-backdrop-filter: blur(8px);
+		backdrop-filter: blur(8px);
 	}
-	:global(html.splash) .home .rise {
-		animation: failsafe-rise 0.4s 4s forwards;
+	.proto button {
+		font: inherit;
+		color: var(--bar-fg);
+		background: transparent;
+		border: 0;
+		border-radius: 999px;
+		min-height: 34px;
+		padding: 0 0.75rem;
+		cursor: pointer;
+		-webkit-tap-highlight-color: transparent;
 	}
-	@keyframes failsafe-rise {
-		to {
-			opacity: 1;
-			transform: none;
-		}
+	.proto button[aria-pressed="true"] { background: var(--bar-fg); color: var(--bg); }
+	.proto .solo { background: var(--glass); border: 1px solid var(--rule); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+	.proto button:hover:not([aria-pressed="true"]) { color: var(--bar-fg); }
+	.prof {
+		position: fixed;
+		z-index: 5;
+		top: calc(6.5rem + env(safe-area-inset-top, 0px));
+		right: max(0.75rem, env(safe-area-inset-right, 0px));
+		width: min(21rem, calc(100% - 1.5rem));
+		padding: 0.75rem;
+		border-radius: 12px;
+		background: var(--glass);
+		border: 1px solid var(--rule);
+		-webkit-backdrop-filter: blur(8px);
+		backdrop-filter: blur(8px);
+		font-family: var(--font-mono);
+		font-size: 0.75rem;
+		color: var(--bar-fg);
+		display: flex;
+		flex-direction: column;
+		gap: 0.6rem;
 	}
+	.prof-live { white-space: pre-wrap; line-height: 1.5; font-variant-numeric: tabular-nums; }
+	.prof-row { display: flex; gap: 0.4rem; }
+	.prof button { font: inherit; color: var(--bg); background: var(--bar-fg); border: 0; border-radius: 999px; min-height: 38px; padding: 0 0.9rem; cursor: pointer; }
+	.prof button + button { background: transparent; color: var(--bar-fg); border: 1px solid var(--rule); }
+	.prof textarea { width: 100%; height: 9rem; font: inherit; font-size: 0.6875rem; color: var(--bar-fg); background: transparent; border: 1px solid var(--rule); border-radius: 8px; padding: 0.4rem; }
 </style>
