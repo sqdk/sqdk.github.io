@@ -133,6 +133,142 @@ const STAGES = [
 		locked: () => Math.hypot(sim.set.x - sim.pos[0], sim.set.y - sim.pos[1], sim.set.height - sim.pos[2]) <= 0.1,
 	},
 ];
+// ---------- the control path ----------
+// One row per loop: what it measures, what its PID puts out, and which rotors that reaches.
+// pattern is the sign each rotor gets for a positive output: front left, front right, rear right, rear left.
+const signed = (v, unit, digits = 0) => (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(digits) + unit;
+const PATH = {
+	height: {
+		name: 'Height', measured: () => metres(sim.pos[2]), target: () => metres(sim.set.height),
+		out: () => sim.throttle, show: (v) => Math.round(v * 100) + '%', reach: 'all four', pattern: [1, 1, 1, 1], level: true,
+	},
+	pitch: {
+		name: 'Tilt, front to back', measured: () => deg(sim.pitch), target: () => deg(sim.set.pitch),
+		out: () => sim.bias.pitch, show: (v) => signed(v * 100, '%'), reach: 'rear vs front', pattern: [-1, -1, 1, 1],
+	},
+	roll: {
+		name: 'Tilt, left to right', measured: () => deg(sim.roll), target: () => deg(sim.set.roll),
+		out: () => sim.bias.roll, show: (v) => signed(v * 100, '%'), reach: 'left vs right', pattern: [1, -1, -1, 1],
+	},
+	yaw: {
+		name: 'Heading', measured: () => deg(sim.heading), target: () => deg(sim.set.heading),
+		out: () => sim.bias.yaw, show: (v) => signed(v * 100, '%'), reach: 'diagonal pairs', pattern: [1, -1, 1, -1],
+	},
+	x: {
+		name: 'Position, along', measured: () => metres(sim.pos[0]), target: () => metres(sim.set.x),
+		out: () => sim.pid.x.p + sim.pid.x.i + sim.pid.x.d, show: (v) => signed(Math.max(-25, Math.min(25, v)), '°'), feeds: 'tilt set points',
+	},
+	y: {
+		name: 'Position, across', measured: () => metres(sim.pos[1]), target: () => metres(sim.set.y),
+		out: () => sim.pid.y.p + sim.pid.y.i + sim.pid.y.d, show: (v) => signed(Math.max(-25, Math.min(25, v)), '°'), feeds: 'tilt set points',
+	},
+};
+// Row order per stage. In the last stage the position loops sit above the tilt loops they feed.
+const PATH_ROWS = { height: ['height'], tilt: ['height', 'pitch', 'roll'], yaw: ['height', 'pitch', 'roll', 'yaw'], position: ['x', 'y', 'pitch', 'roll', 'height', 'yaw'] };
+const PATH_NEW = { height: ['height'], tilt: ['pitch', 'roll'], yaw: ['yaw'], position: ['x', 'y'] };
+const FEEDS = { x: 'pitch', y: 'roll' }; // which tilt loop each position loop mainly drives
+const ROTOR_TAGS = ['FL', 'FR', 'RR', 'RL'];
+const ROTOR_ORDER = [0, 1, 3, 2]; // top to bottom in the diagram: front left, front right, rear left, rear right
+
+// A wiring diagram: measurements on the left, PID blocks in the middle, the four rotors on the right.
+// The height loop's output is the signal that runs to every rotor. From the tilt stage on, each
+// rotor's line passes through a bias node that scales it by a percentage, and the tilt and rotation
+// loops wire into those nodes: warm and solid where a loop adds to a rotor's bias, cool and dashed
+// where it takes away, thicker the harder it pushes.
+function buildPath(st) {
+	const box = st.section.querySelector('.path');
+	if (!box) return;
+	const rows = PATH_ROWS[st.id];
+	const GAP = 46, TOP = 30;
+	const H = TOP + rows.length * GAP - 6;
+	const y = (i) => TOP + i * GAP;
+	const hasBias = rows.length > 1;
+	const OUT_X = [100, 152], PID_X = [186, 246], NODE_X = [282, 318], ROTOR_X = hasBias ? 366 : 352;
+	const rotorY = (k) => (rows.length === 1 ? 14 + k * 16 : 22 + (k * (H - 44)) / 3);
+	let wires = '', nodes = '';
+	const fedBy = Object.fromEntries(Object.entries(FEEDS).map(([from, to]) => [to, from]));
+	rows.forEach((id, i) => {
+		const r = PATH[id];
+		const outer = !!r.feeds;
+		const fed = st.id === 'position' && fedBy[id];
+		const [x0, x1] = outer ? OUT_X : PID_X;
+		const cls = PATH_NEW[st.id].includes(id) ? ' new' : '';
+		// measurement in, on the left
+		nodes += `<text class="w-name" x="2" y="${y(i) - 5}">${r.name}</text><text class="w-val" x="2" y="${y(i) + 8}" data-m="${id}"></text>`;
+		nodes += `<text class="w-set" x="2" y="${y(i) + 19}">${fed ? '' : 'set '}<tspan data-t="${id}"></tspan></text>`;
+		wires += `<path class="w-in" d="M92 ${y(i)} H${x0}"/>`;
+		// the PID block
+		nodes += `<g class="w-pid${cls}"><rect x="${x0}" y="${y(i) - 15}" width="${x1 - x0}" height="30" rx="6"/><text x="${(x0 + x1) / 2}" y="${y(i) - 3}" class="w-tag">PID</text><text x="${(x0 + x1) / 2}" y="${y(i) + 10}" class="w-out" data-o="${id}"></text></g>`;
+		if (outer) {
+			// a position loop's output becomes a tilt loop's set point
+			const j = rows.indexOf(FEEDS[id]);
+			wires += `<path class="w-feed" data-f="${id}" d="M${x1} ${y(i)} C${x1 + 22} ${y(i)}, ${PID_X[0] - 26} ${y(j) - 9}, ${PID_X[0]} ${y(j) - 9}"/>`;
+		} else {
+			for (let k = 0; k < 4; k++) {
+				const rot = ROTOR_ORDER[k];
+				const endX = hasBias ? NODE_X[0] : ROTOR_X - 13;
+				wires += `<path class="w-wire" data-w="${id}:${rot}" d="M${x1} ${y(i)} C${x1 + 24} ${y(i)}, ${endX - 30} ${rotorY(k)}, ${endX} ${rotorY(k)}"/>`;
+			}
+		}
+	});
+	if (st.id === 'position') nodes += `<text class="w-note" x="${PID_X[0] - 4}" y="${y(rows.indexOf('pitch')) - 21}">set points</text>`;
+	for (let k = 0; k < 4; k++) {
+		const rot = ROTOR_ORDER[k];
+		const ry = rotorY(k);
+		if (hasBias) {
+			// bias node: scales the height loop's output for this one rotor
+			wires += `<path class="w-link" d="M${NODE_X[1]} ${ry} H${ROTOR_X - 11}"/>`;
+			nodes += `<g class="w-node" data-n="${rot}"><rect x="${NODE_X[0]}" y="${ry - 9}" width="${NODE_X[1] - NODE_X[0]}" height="18" rx="9"/><text x="${(NODE_X[0] + NODE_X[1]) / 2}" y="${ry + 3.5}" data-b="${rot}"></text></g>`;
+			nodes += `<g class="w-rotor"><circle cx="${ROTOR_X}" cy="${ry}" r="11"/><text x="${ROTOR_X}" y="${ry + 3}">${ROTOR_TAGS[rot]}</text></g>`;
+		} else {
+			nodes += `<g class="w-rotor"><circle cx="${ROTOR_X}" cy="${ry}" r="7"/><text class="w-tag" x="${ROTOR_X + 12}" y="${ry + 3}" style="text-anchor:start">${ROTOR_TAGS[rot]}</text></g>`;
+		}
+	}
+	box.innerHTML = `<svg viewBox="0 0 400 ${H}" role="img" aria-label="Wiring from each measurement through its PID to the rotors">${wires}${nodes}</svg>
+		<p class="w-key">${
+			hasBias
+				? 'Each rotor runs at the height output, scaled by its bias. <i class="k-up"></i>adds to the bias <i class="k-down"></i>takes away'
+				: 'One output, sent to all four rotors'
+		} · FL front left, FR front right, RL rear left, RR rear right</p>`;
+	const q = (sel) => box.querySelector(sel);
+	st.path = rows.map((id) => ({
+		id,
+		r: PATH[id],
+		m: q(`[data-m="${id}"]`),
+		t: q(`[data-t="${id}"]`),
+		o: q(`[data-o="${id}"]`),
+		feed: q(`[data-f="${id}"]`),
+		wires: [0, 1, 2, 3].map((rot) => q(`[data-w="${id}:${rot}"]`)),
+	}));
+	st.pathBias = [0, 1, 2, 3].map((rot) => ({ text: q(`[data-b="${rot}"]`), node: q(`[data-n="${rot}"]`) }));
+}
+
+function showPath(st) {
+	if (!st.path) return;
+	for (const p of st.path) {
+		const v = p.r.out();
+		p.m.textContent = p.r.measured();
+		p.t.textContent = p.r.target();
+		p.o.textContent = p.r.show(v);
+		if (p.feed) p.feed.style.strokeWidth = (1 + 2.5 * Math.min(Math.abs(v) / 25, 1)).toFixed(2);
+		p.wires.forEach((wire, rot) => {
+			if (!wire) return;
+			const push = p.r.level ? v : p.r.pattern[rot] * v * 4;
+			const a = Math.min(Math.abs(push), 1);
+			wire.setAttribute('class', 'w-wire ' + (push >= 0 ? 'up' : 'down'));
+			wire.style.strokeWidth = (0.8 + 3 * a).toFixed(2);
+			wire.style.opacity = (0.22 + 0.78 * a).toFixed(2);
+		});
+	}
+	st.pathBias.forEach((b, rot) => {
+		if (!b.text) return;
+		const r = ROTORS[rot];
+		const bias = Math.round((-sim.bias.pitch * r.fwd + sim.bias.roll * r.left - sim.bias.yaw * r.spin) * 100);
+		b.text.textContent = (bias > 0 ? '+' : bias < 0 ? '−' : '±') + Math.abs(bias) + '%';
+		b.node.setAttribute('class', 'w-node' + (bias > 0 ? ' up' : bias < 0 ? ' down' : ''));
+	});
+}
+
 const TERMS = ['kp', 'ki', 'kd'];
 const TERM_LETTER = { kp: 'P', ki: 'I', kd: 'D' };
 
@@ -167,6 +303,7 @@ const savedResults = store.read('results.v1') || {};
 
 for (const st of STAGES) {
 	st.section = $(st.id);
+	buildPath(st);
 	st.panel = st.section.querySelector('.panel');
 	st.work = { ...LOOPS[st.loop].example }; // the gains on this stage's sliders
 	st.scenario = SCENARIOS[st.id][0];
@@ -561,6 +698,7 @@ function render(dt) {
 	});
 	st.el.sum.innerHTML = st.sum();
 	st.el.result.textContent = describeRun(st);
+	showPath(st);
 	drawPlot();
 }
 

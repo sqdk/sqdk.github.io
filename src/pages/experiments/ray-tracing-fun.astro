@@ -1,0 +1,80 @@
+---
+import Layout from '../../layouts/Layout.astro';
+---
+
+<Layout
+	title="Ray tracing fun | Experiments"
+	description="Small pieces traced with light and shadow on the GPU: a clock whose hands glow, and shapes lit by a dark drifter."
+>
+	<nav class="rt-crumbs" aria-label="Breadcrumb">
+		<a href="/">sqdk.io</a><span aria-hidden="true">/</span><a href="/experiments/">experiments</a><span aria-hidden="true">/</span><span aria-current="page">ray-tracing-fun</span>
+	</nav>
+
+	<div class="seg" id="which" role="group" aria-label="Which piece">
+		<button type="button" data-show="clock">Clock</button>
+		<button type="button" data-show="shapes">Shapes</button>
+	</div>
+
+	<canvas id="clock" role="img" aria-label="A clock drawn with light, showing the current time"></canvas>
+	<div class="seg" id="modes" role="group" aria-label="Clock variation"></div>
+
+	<canvas id="shapes" role="img" aria-label="Three shapes that glow on the sides facing a dark shape drifting among them" hidden></canvas>
+	<p class="hint" id="hint" hidden>Tap to rearrange the shapes</p>
+
+	<p class="note" id="note" hidden>This needs WebGL, which is not available here.</p>
+</Layout>
+
+<script is:inline>
+	// Switch between the pieces. Each one only draws while its canvas is showing.
+	(function () {
+		var read = function () { try { return localStorage.getItem('sqdk.rays.show'); } catch (e) { return null; } };
+		var show = function (which) {
+			document.getElementById('clock').hidden = which !== 'clock';
+			document.getElementById('modes').hidden = which !== 'clock';
+			document.getElementById('shapes').hidden = which !== 'shapes';
+			document.getElementById('hint').hidden = which !== 'shapes';
+			document.querySelectorAll('[data-show]').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.show === which); });
+			try { localStorage.setItem('sqdk.rays.show', which); } catch (e) {}
+		};
+		document.querySelectorAll('[data-show]').forEach(function (b) { b.addEventListener('click', function () { show(b.dataset.show); }); });
+		var saved = read();
+		show(saved === 'shapes' ? saved : 'clock');
+	})();
+</script>
+<script>
+	import '../../experiments/rays/clock.js';
+	import '../../experiments/rays/shapes.js';
+</script>
+
+<style is:global>
+	:root { color-scheme: dark; --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+	html, body { height: 100%; margin: 0; background: #000; overflow: hidden; }
+	canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+	#shapes { cursor: pointer; }
+	.rt-crumbs {
+		position: fixed; z-index: 2;
+		top: calc(0.9rem + env(safe-area-inset-top, 0px)); left: max(1rem, env(safe-area-inset-left, 0px));
+		display: flex; flex-wrap: wrap; gap: 0.5rem; font-family: var(--font-mono); font-size: 0.8125rem; color: rgb(255 255 255 / 0.6);
+	}
+	.rt-crumbs a { color: rgb(255 255 255 / 0.85); text-decoration: none; padding: 0.4rem 0; }
+	.rt-crumbs a:hover, .rt-crumbs a:focus-visible { color: #fff; text-decoration: underline; }
+	.seg {
+		position: fixed; z-index: 2; left: 50%; transform: translateX(-50%);
+		display: flex; max-width: calc(100% - 1.5rem); padding: 3px; border-radius: 999px;
+		background: rgb(0 0 0 / 0.45); border: 1px solid rgb(255 255 255 / 0.18);
+		-webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+	}
+	.seg button {
+		font: 0.75rem var(--font-mono); color: rgb(255 255 255 / 0.8); background: transparent; border: 0;
+		border-radius: 999px; min-height: 40px; padding: 0 0.85rem; cursor: pointer; white-space: nowrap;
+		-webkit-tap-highlight-color: transparent;
+	}
+	.seg button[aria-pressed="true"] { background: #fff; color: #000; }
+	.seg button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+	@media (max-width: 480px) { .seg button { padding: 0 0.6rem; font-size: 0.6875rem; } }
+	#which { top: calc(3.1rem + env(safe-area-inset-top, 0px)); }
+	#modes { bottom: calc(1rem + env(safe-area-inset-bottom, 0px)); }
+	.hint, .note { position: fixed; left: 0; right: 0; bottom: calc(1.2rem + env(safe-area-inset-bottom, 0px)); margin: 0; text-align: center; font-family: var(--font-mono); font-size: 0.75rem; color: rgb(255 255 255 / 0.5); pointer-events: none; }
+	.note { color: #fff; bottom: 50%; }
+	[hidden] { display: none !important; }
+</style>

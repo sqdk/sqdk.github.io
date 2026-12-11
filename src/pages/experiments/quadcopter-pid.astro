@@ -46,6 +46,7 @@ import Crumbs from '../../components/Crumbs.astro';
 						<li><b>D</b>reacts to how fast the height is changing, and brakes the approach so it does not shoot past.</li>
 					</ul>
 
+					<div class="path" aria-label="Control path"></div>
 					<div class="panel"></div>
 
 					<p>Set all three gains to zero and bring them up one at a time, or start from the example and try to beat it.</p>
@@ -57,6 +58,7 @@ import Crumbs from '../../components/Crumbs.astro';
 					<p>A quadcopter moves sideways by leaning: tilt the rotors and part of their thrust pushes it along. So before it can hold a position, it has to hold an angle.</p>
 					<p>Two more loops do that, one for front-to-back tilt and one for left-to-right. Each measures its angle and <strong>biases the rotor speeds by a percentage</strong>. To tip forward by a 5% bias, the rear pair runs 5% faster and the front pair 5% slower. Left and right work the same way.</p>
 
+					<div class="path" aria-label="Control path"></div>
 					<div class="panel"></div>
 
 					<p>The set points are angles now. Tip it forward and it flies off in that direction, which makes this the first stage where you can steer.</p>
@@ -69,6 +71,7 @@ import Crumbs from '../../components/Crumbs.astro';
 					<p>Run one <strong>diagonal pair a few percent faster</strong> and the other slower, and those twisting forces stop cancelling. The drone turns, while the total lift stays almost the same.</p>
 					<p>This loop measures the heading, which is the way the orange nose points, and biases the diagonal pairs to hold it. The pointer on the ring shows the heading being asked for.</p>
 
+					<div class="path" aria-label="Control path"></div>
 					<div class="panel"></div>
 
 					<p>Turning is much gentler than tilting, because the rotors can only twist the body with their drag, not their lift. This loop also needs almost no I.</p>
@@ -81,6 +84,7 @@ import Crumbs from '../../components/Crumbs.astro';
 					<p>Two position loops, one for each direction over the ground, measure how far the drone is from a target and turn that error into <strong>a tilt to ask for</strong>, up to 25°. The tilt loops from stage 2 then do the leaning. Loops stacked like this, one feeding the next, are called a cascade.</p>
 					<p>Tap the field to move the target, or use the sliders.</p>
 
+					<div class="path" aria-label="Control path"></div>
 					<div class="panel"></div>
 
 					<p>That is the whole flight controller: six PID loops, each doing one small job, driving four rotors.</p>
@@ -145,6 +149,37 @@ import Crumbs from '../../components/Crumbs.astro';
 	h2 .n { font-family: var(--font-mono); font-size: 0.8125rem; font-weight: 400; letter-spacing: 0; }
 	.terms { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
 	.terms b { color: var(--accent); font-weight: 700; margin-right: 0.35rem; }
+
+	/* Control path: a live wiring diagram from each measurement, through its PID, to the rotors */
+	.path { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); padding: 0.75rem 0.6rem 0.6rem; opacity: 0.6; transition: opacity 0.15s; }
+	.story section.live .path { opacity: 1; }
+	.path svg { display: block; width: 100%; height: auto; font-family: var(--font-mono); overflow: visible; }
+	.path text { fill: var(--fg); font-size: 10px; font-variant-numeric: tabular-nums; }
+	.path .w-name { fill: var(--fg-faint); font-size: 8.5px; font-family: var(--font-text); }
+	.path .w-val { font-size: 11px; font-weight: 600; }
+	.path .w-set, .path .w-note { fill: var(--fg-faint); font-size: 8.5px; }
+	.path .w-set tspan { fill: var(--fg-dim); }
+	.path .w-note { fill: var(--accent); text-anchor: end; }
+	.path .w-in { stroke: rgb(255 255 255 / 0.3); stroke-width: 1; fill: none; }
+	.path .w-pid rect { fill: #15171a; stroke: rgb(255 255 255 / 0.3); stroke-width: 1; }
+	.path .w-pid.new rect { stroke: var(--accent); }
+	.path .w-pid text, .path .w-rotor text { text-anchor: middle; }
+	.path .w-tag { fill: var(--fg-faint); font-size: 8px; }
+	.path .w-out { font-size: 10.5px; font-weight: 600; }
+	.path .w-wire { fill: none; stroke-linecap: round; }
+	.path .w-wire.up { stroke: #ff9d5c; }
+	.path .w-wire.down { stroke: var(--accent); stroke-dasharray: 3 3; }
+	.path .w-feed { fill: none; stroke: var(--accent); stroke-width: 1.5; }
+	.path .w-link { stroke: rgb(255 255 255 / 0.45); stroke-width: 1.5; fill: none; }
+	.path .w-node rect { fill: #15171a; stroke: rgb(255 255 255 / 0.4); stroke-width: 1; }
+	.path .w-node.up rect { stroke: #ff9d5c; }
+	.path .w-node.down rect { stroke: var(--accent); }
+	.path .w-node text { text-anchor: middle; font-size: 9px; font-weight: 600; }
+	.path .w-rotor circle { fill: #15171a; stroke: rgb(255 255 255 / 0.45); stroke-width: 1; }
+	.path .w-rotor text { font-size: 9px; }
+	.w-key { margin-top: 0.5rem; font-size: 0.6875rem; color: var(--fg-faint); line-height: 1.5; max-width: none; }
+	.w-key i { display: inline-block; width: 18px; height: 0; vertical-align: middle; margin-right: 0.3rem; border-top: 2.5px solid #ff9d5c; }
+	.w-key i.k-down { border-top: 2px dashed var(--accent); margin-left: 0.6rem; }
 
 	.panel { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); padding: 1rem; display: flex; flex-direction: column; gap: 1.1rem; }
 	.label { font-family: var(--font-mono); font-size: 0.6875rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--fg-faint); display: flex; align-items: center; gap: 0.5rem; min-height: 1.5rem; }
